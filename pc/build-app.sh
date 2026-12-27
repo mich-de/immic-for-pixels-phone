@@ -11,7 +11,7 @@
 # Senza variabili segue da solo ogni nuova versione di Immich: prende l'ultima pubblicata e ricava le dipendenze
 # da quello che usa la sua immagine Docker ufficiale per QUELLA versione (vedi "0. versioni"), checksum compresi.
 # Variabili (facoltative, per forzare un valore): IMMICH_VERSION  NODE_VERSION  PG_MAJOR  VCHORD_VERSION
-# VCHORD_SHA256  FFMPEG_VERSION  FFMPEG_SHA256  GITHUB_TOKEN (solo per il limite di richieste all'API di GitHub)
+# VCHORD_SHA256  VCHORD_REPO  FFMPEG_VERSION  FFMPEG_SHA256  GITHUB_TOKEN (solo per il limite di richieste all'API di GitHub)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,7 +41,9 @@ mkdir -p "$CACHE" "$OUT"
 #                                                la 3.2.4 corregge così la perdita di memoria della 3.2.2)
 #   immagine base, server/packages/ffmpeg.json → jellyfin-ffmpeg + sha256 del .deb arm64
 #   Immich <tag>, docker/docker-compose.yml    → VectorChord (tag dell'immagine postgres); sha256 del .deb dal
-#                                                rilascio su GitHub
+#                                                rilascio su GitHub (pgsty/vchord, fork che ha preso il posto di
+#                                                tensorchord/VectorChord: la 1.5.0 sta solo lì, le vecchie solo
+#                                                nel repo TensorChord, quindi si provano entrambi)
 gh_api() { # gh_api PERCORSO  → JSON dell'API di GitHub
   local auth=()
   [[ -n "${GITHUB_TOKEN:-}" ]] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
@@ -84,14 +86,32 @@ if [[ -z "${VCHORD_VERSION:-}" ]]; then
   [[ -n "$VCHORD_VERSION" ]] || die "non trovo VectorChord nel docker-compose.yml di Immich $IMMICH_VERSION: indicalo con VCHORD_VERSION"
 fi
 VCHORD_DEB="postgresql-$PG_MAJOR-vchord_${VCHORD_VERSION}-1_arm64.deb"
-if [[ -z "${VCHORD_SHA256:-}" ]]; then
-  VCHORD_SHA256="$(gh_api "repos/tensorchord/VectorChord/releases/tags/$VCHORD_VERSION" | python3 -c '
+vchord_sha() { # vchord_sha REPO  → sha256 del .deb in quel rilascio; vuoto se rilascio o asset non ci sono
+  gh_api "repos/$1/releases/tags/$VCHORD_VERSION" 2>/dev/null | python3 -c '
 import json, sys
-for a in json.load(sys.stdin).get("assets", []):
+try:
+    assets = json.load(sys.stdin).get("assets", [])
+except Exception:
+    assets = []
+for a in assets:
     if a["name"] == sys.argv[1] and (a.get("digest") or "").startswith("sha256:"):
         print(a["digest"][7:])
-' "$VCHORD_DEB")" || die "non riesco a leggere il rilascio $VCHORD_VERSION di VectorChord su GitHub"
-  [[ -n "$VCHORD_SHA256" ]] || die "il rilascio $VCHORD_VERSION di VectorChord non ha $VCHORD_DEB (o il suo sha256)"
+' "$VCHORD_DEB" 2>/dev/null || true
+}
+if [[ -z "${VCHORD_REPO:-}" ]]; then
+  for repo in pgsty/vchord tensorchord/VectorChord; do
+    sha="$(vchord_sha "$repo")"
+    if [[ -n "$sha" ]]; then
+      VCHORD_REPO="$repo"
+      [[ -n "${VCHORD_SHA256:-}" ]] || VCHORD_SHA256="$sha"
+      break
+    fi
+  done
+  [[ -n "${VCHORD_REPO:-}" ]] \
+    || die "non trovo il rilascio $VCHORD_VERSION di VectorChord con $VCHORD_DEB (cercato su pgsty/vchord e tensorchord/VectorChord)"
+elif [[ -z "${VCHORD_SHA256:-}" ]]; then
+  VCHORD_SHA256="$(vchord_sha "$VCHORD_REPO")"
+  [[ -n "$VCHORD_SHA256" ]] || die "il rilascio $VCHORD_VERSION di VectorChord su $VCHORD_REPO non ha $VCHORD_DEB (o il suo sha256)"
 fi
 
 SRC="$WORK/src-$IMMICH_VERSION"
@@ -268,8 +288,8 @@ mv "$tmp/bin/node" "$STAGE/node/bin/node"
 mv "$tmp/LICENSE" "$STAGE/node/LICENSE"
 rm -rf "$tmp"
 
-# VectorChord per Postgres $PG_MAJOR (arm64), dal rilascio ufficiale
-fetch "https://github.com/tensorchord/VectorChord/releases/download/$VCHORD_VERSION/$VCHORD_DEB" "$CACHE/$VCHORD_DEB"
+# VectorChord per Postgres $PG_MAJOR (arm64), dal rilascio ufficiale ($VCHORD_REPO, vedi "0. versioni")
+fetch "https://github.com/$VCHORD_REPO/releases/download/$VCHORD_VERSION/$VCHORD_DEB" "$CACHE/$VCHORD_DEB"
 sha_check "$VCHORD_SHA256" "$CACHE/$VCHORD_DEB"
 cp "$CACHE/$VCHORD_DEB" "$STAGE/deb/"
 

@@ -68,7 +68,7 @@ official Docker image, checksums included (`pc/build-app.sh --versions` prints t
 | base image | Immich's `server/Dockerfile` at that version (`base-server-prod:<tag>`) |
 | Node | `server/Dockerfile` of [immich-app/base-images](https://github.com/immich-app/base-images) at that tag (the production version, not the development one in `mise.toml`) |
 | jellyfin-ffmpeg + sha256 | `server/packages/ffmpeg.json` of base-images at that tag |
-| VectorChord + sha256 | the postgres image tag in Immich's `docker/docker-compose.yml`; sha256 from its GitHub release |
+| VectorChord + sha256 | the postgres image tag in Immich's `docker/docker-compose.yml`; sha256 from its GitHub release ([pgsty/vchord](https://github.com/pgsty/vchord), the fork that took over from TensorChord — 1.5.0 is only there, older releases only in the TensorChord repo, so both are tried) |
 | pnpm, extism-js, binaryen | Immich's `mise.toml` |
 
 Each one can be forced with an environment variable (`IMMICH_VERSION`, `NODE_VERSION`, `FFMPEG_VERSION`, …; see the
