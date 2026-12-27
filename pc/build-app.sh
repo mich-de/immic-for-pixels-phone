@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Lanciarlo come pc/build-app.sh (o bash pc/build-app.sh).
 #
 # Compila Immich dai sorgenti, sul PC, e produce il pacchetto per il telefono
 # (linux-arm64 / glibc). Nessun Docker: servono solo git, curl, tar, python3;
