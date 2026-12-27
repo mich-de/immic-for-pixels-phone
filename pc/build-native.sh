@@ -28,8 +28,19 @@ die() { printf '\033[1;31merrore:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ "$(uname -m)" == "aarch64" ]] \
   || die "build-native.sh va lanciato su arm64 (qui: $(uname -m)): in CI lo fa il job native su ubuntu-24.04-arm"
-for t in git curl tar gzip python3 sha256sum awk ldd; do
-  command -v "$t" >/dev/null || die "manca il comando '$t'"
+for t in git curl tar gzip python3 sha256sum awk ldd cc; do
+  command -v "$t" >/dev/null && continue
+  # il container base-server-dev è minimale (niente curl, verificato run #97):
+  # se siamo root con apt, i comandi mancanti si installano da soli
+  if command -v apt-get >/dev/null && [[ "$(id -u)" == 0 ]]; then
+    log "manca '$t': lo installo con apt"
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends curl ca-certificates git python3 gcc libc-bin >/dev/null
+    command -v "$t" >/dev/null || die "manca il comando '$t' anche dopo apt"
+  else
+    die "manca il comando '$t'"
+  fi
 done
 command -v node >/dev/null || die "manca node (nel container base-server-dev c'è già)"
 command -v pkg-config >/dev/null || die "manca pkg-config (serve a trovare libvips)"
