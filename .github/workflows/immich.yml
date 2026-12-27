@@ -3,6 +3,8 @@ name: New Immich version
 # Every day: if Immich has published a new version, build it for Android with the same scripts used on a PC
 # (pc/build-app.sh + apk/build.sh, no Docker) and publish it as a release of this repository, named after the Immich
 # version (e.g. v3.2.4). Can also be started by hand: Actions → "New Immich version" → Run workflow.
+# Since Immich v4 the server needs @immich/native-core (Rust addon, libvips 8.19): the "native" job builds it
+# on an arm64 runner inside the official base-server-dev container and hands it to the build job as an artifact.
 
 on:
   schedule:
@@ -32,6 +34,9 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       build: ${{ steps.v.outputs.build }}
+      base_tag: ${{ steps.v.outputs.base_tag }}
+      base_dev_digest: ${{ steps.v.outputs.base_dev_digest }}
+      native_required: ${{ steps.v.outputs.native_required }}
     steps:
       - uses: actions/checkout@v7
       - id: v
@@ -46,6 +51,13 @@ jobs:
           echo "$versions"
           v="$(sed -n 's/^immich=//p' <<<"$versions")"
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "base_tag=$(sed -n 's/^base_image=//p' <<<"$versions")" >> "$GITHUB_OUTPUT"
+          echo "base_dev_digest=$(sed -n 's/^base_dev_digest=//p' <<<"$versions")" >> "$GITHUB_OUTPUT"
+          if [[ "$(sed -n 's/^native_core=//p' <<<"$versions")" == "required" ]]; then
+            echo "native_required=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native_required=false" >> "$GITHUB_OUTPUT"
+          fi
           if gh release view "$v" >/dev/null 2>&1 && [[ "$FORCE" != "true" ]]; then
             echo "Release $v already exists: nothing to do."
             echo "build=false" >> "$GITHUB_OUTPUT"
@@ -53,10 +65,46 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
+  native:
+    name: Native core (arm64)
+    needs: controlla
+    if: needs.controlla.outputs.build == 'true' && needs.controlla.outputs.native_required == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    container:
+      image: ghcr.io/immich-app/base-server-dev:${{ needs.controlla.outputs.base_tag }}@${{ needs.controlla.outputs.base_dev_digest }}
+    env:
+      V: ${{ needs.controlla.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: .build-native/cache
+          key: native-${{ hashFiles('pc/build-native.sh') }}-${{ env.V }}
+          restore-keys: |
+            native-
+
+      - name: Build @immich/native-core + libvips closure
+        env:
+          IMMICH_VERSION: ${{ env.V }}
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_TAG: ${{ needs.controlla.outputs.base_tag }}
+          BASE_DEV_DIGEST: ${{ needs.controlla.outputs.base_dev_digest }}
+        run: bash pc/build-native.sh dist/native-core.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-core
+          path: dist/native-core.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
   compila:
     name: Build and publish
-    needs: controlla
-    if: needs.controlla.outputs.build == 'true'
+    needs: [controlla, native]
+    # native is skipped for Immich < v4 (no native-core): build anyway in that case
+    if: always() && needs.controlla.outputs.build == 'true' && (needs.native.result == 'success' || needs.native.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -88,6 +136,13 @@ jobs:
           restore-keys: |
             downloads-
 
+      - name: Native core artifact
+        if: needs.controlla.outputs.native_required == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: native-core
+          path: dist-native
+
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -98,10 +153,11 @@ jobs:
           fi
           base64 -d <<<"$KEYSTORE_BASE64" > apk/immich-server.keystore
 
-      - name: Immich package (server, web, Node, ffmpeg, VectorChord)
+      - name: Immich package (server, web, Node, ffmpeg, VectorChord, native-core)
         env:
           IMMICH_VERSION: ${{ env.V }}
           GITHUB_TOKEN: ${{ github.token }}
+          NATIVE_CORE_TAR: ${{ needs.controlla.outputs.native_required == 'true' && 'dist-native/native-core.tar.gz' || '' }}
         run: bash pc/build-app.sh
 
       - name: APK
@@ -142,6 +198,10 @@ jobs:
 
           Sources: [Immich $V](https://github.com/immich-app/immich/tree/$V) · build scripts in this repository.
           EOF
+          if [[ -f dist-native/native-core.tar.gz ]]; then
+            { echo; echo "Native core manifest (built on arm64 in the official base-server-dev container):"
+              echo '\`\`\`json'; tar -xOzf dist-native/native-core.tar.gz manifest.json; echo '\`\`\`'; } >> notes.md
+          fi
           files=(dist/immich-server.apk dist/immich-server-lite.apk "$pack" "$pack.sha256")
           if gh release view "$V" >/dev/null 2>&1; then
             gh release upload "$V" "${files[@]}" --clobber
