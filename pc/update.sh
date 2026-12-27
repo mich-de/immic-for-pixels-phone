@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Lanciarlo come pc/update.sh (o bash pc/update.sh).
 #
 # Porta il server all'ultima versione di Immich pubblicata dallo sviluppatore, con un comando solo:
 # controlla le versioni, compila pacchetto e APK se serve (pc/build-app.sh ricava da solo le dipendenze
