@@ -48,7 +48,7 @@ for t in adb unzip tar curl python3; do
 done
 
 # versione (e dipendenze) che pc/build-app.sh userebbe: l'ultima pubblicata, o quella richiesta
-versions="$(IMMICH_VERSION="$WANT" "$ROOT/pc/build-app.sh" --versions)" || die "non riesco a determinare la versione da costruire"
+versions="$(IMMICH_VERSION="$WANT" bash "$ROOT/pc/build-app.sh" --versions)" || die "non riesco a determinare la versione da costruire"
 TARGET="$(sed -n 's/^immich=//p' <<<"$versions")"
 
 # versione di Immich dentro l'APK già costruito ("" se non c'è)
@@ -97,7 +97,7 @@ elif [[ "$BUILT" != "$TARGET" || $FORCE == 1 ]]; then
   PACK="$ROOT/dist/immich-android-$TARGET-arm64.tar.gz"
   if [[ ! -s "$PACK" ]]; then
     log "compilo Immich $TARGET (decine di minuti la prima volta)"
-    IMMICH_VERSION="$TARGET" "$ROOT/pc/build-app.sh"
+    IMMICH_VERSION="$TARGET" bash "$ROOT/pc/build-app.sh"
   fi
   touch "$PACK" # apk/build.sh prende il pacchetto più recente in dist/
   log "costruisco l'APK"
