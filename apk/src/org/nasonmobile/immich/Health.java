@@ -13,7 +13,7 @@ final class Health {
     /** "Disattiva restrizioni processi figli" (Android 12+): senza, Android uccide PostgreSQL & co. */
     static final String PHANTOM_KEY = "settings_enable_monitor_phantom_procs";
 
-    /** sotto: la copia in galleria si ferma da sola (Exporter), ma vale la pena avvisare */
+    /** sotto: vale la pena avvisare: Google Foto e Immich hanno bisogno di spazio */
     static final long LOW_SPACE_MB = 2048;
     /** sotto: rischio concreto per Postgres e per il backup sul telefono */
     static final long CRIT_SPACE_MB = 500;

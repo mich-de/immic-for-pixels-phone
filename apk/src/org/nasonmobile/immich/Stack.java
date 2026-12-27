@@ -51,8 +51,7 @@ final class Stack {
     private volatile boolean stopping;
     private volatile Process setupProc;
     private Thread controller;
-    private Thread exportThread;
-    private volatile boolean exportNow;
+    private Thread bridgeThread;
     private final List<Svc> svcs = new CopyOnWriteArrayList<>();
 
     private Stack() {
@@ -143,7 +142,7 @@ final class Stack {
         set(State.STOPPING, "Stopping…");
         Thread t = controller;
         if (t != null) t.interrupt();
-        Thread et = exportThread;
+        Thread et = bridgeThread;
         if (et != null) et.interrupt();
         Process sp = setupProc;
         if (sp != null) killProot(sp);
@@ -495,34 +494,22 @@ final class Stack {
             }
         }
         set(State.RUNNING, "Running");
-        startExporter(c);
+        startBridge(c);
     }
 
-    /** Ogni 5 minuti (se attivo) o su richiesta copia le foto nuove nella galleria, vedi Exporter. */
-    private void startExporter(final Cfg c) {
-        Thread old = exportThread;
+    /** Ogni 5 minuti: indicizza gli originali nuovi in DCIM per Google Foto, avvisi migrazione, aggiornamenti. */
+    private void startBridge(final Cfg c) {
+        Thread old = bridgeThread;
         if (old != null && old.isAlive()) return;
-        exportThread = new Thread(new Runnable() {
+        bridgeThread = new Thread(new Runnable() {
             @Override
             public void run() {
                 long last = 0;
-                long lastPrune = 0;
                 while (!stopping) {
-                    long now = System.currentTimeMillis();
-                    // con gli originali in DCIM non si copia nulla, ma si annota quando arrivano là (vedi Exporter)
-                    boolean on = c.prefs.getBoolean("export_enabled", false) || c.dcimActive();
-                    boolean due = on && now - last > 5 * 60_000L;
-                    if ((due || exportNow) && state == State.RUNNING) {
-                        exportNow = false;
-                        last = now;
-                        Exporter.runOnce(Stack.this, c);
-                    }
-                    // eliminazione da Immich: gira per conto suo, non serve la copia automatica attiva (vedi Pruner)
-                    if (now - lastPrune > 5 * 60_000L && state == State.RUNNING) {
-                        lastPrune = now;
+                    if (System.currentTimeMillis() - last > 5 * 60_000L && state == State.RUNNING) {
+                        last = System.currentTimeMillis();
+                        MediaScan.runOnce(Stack.this, c);
                         DcimMode.afterStart(c);
-                        Pruner.runOnce(c);
-                        MissingCleaner.runIfDue(Stack.this, c);
                         Updater.checkIfDue(c, true);
                     }
                     try {
@@ -532,13 +519,9 @@ final class Stack {
                     }
                 }
             }
-        }, "immich-exporter");
-        exportThread.setDaemon(true);
-        exportThread.start();
-    }
-
-    void exportNow() {
-        exportNow = true;
+        }, "immich-bridge");
+        bridgeThread.setDaemon(true);
+        bridgeThread.start();
     }
 
     /** Query di sola lettura sul database di Immich: l'output è testo (usa row_to_json per avere una riga JSON per record). */
@@ -550,7 +533,7 @@ final class Stack {
         return out.toString();
     }
 
-    /** modello di archiviazione di Immich come vuole l'interruttore degli originali in DCIM (vedi Configs, DcimMode) */
+    /** modello di archiviazione di Immich per gli originali in DCIM (vedi Configs, DcimMode) */
     private void applyStorageTemplate(Cfg c, String pgm) throws Exception {
         int rc = runGuestTimed(c, "postgres", binds(c, "pg"), new LinkedHashMap<String, String>(),
             Configs.psql(pgm, "immich", Configs.storageTemplateSql(c.dcimWanted())), null, 60_000, true);

@@ -81,9 +81,24 @@ final class Cfg {
         return new File(home, "dcim-originali");
     }
 
-    /** ciò che vuole l'utente (l'interruttore); dcimActive() dice se lo spostamento è già stato fatto */
+    /**
+     * Gli originali in DCIM sono l'unico comportamento dell'app. La preferenza resta solo come stato di
+     * migrazione per chi aggiorna da un'installazione privata: la prima volta che manca, un'installazione
+     * nuova (niente database) parte già in DCIM, una esistente resta privata finché l'utente non conferma
+     * lo spostamento dalla schermata principale (vedi DcimMode.activate). Il valore si salva subito, così
+     * non cambia quando il database viene creato.
+     */
     boolean dcimWanted() {
-        return prefs.getBoolean("dcim_originals", false);
+        if (!prefs.contains("dcim_originals")) {
+            boolean fresh = !pgdata.exists() && !dcimMarker().exists();
+            prefs.edit().putBoolean("dcim_originals", fresh).apply();
+        }
+        return prefs.getBoolean("dcim_originals", true);
+    }
+
+    /** installazione esistente con gli originali ancora privati: serve la conferma una-tantum in schermata */
+    boolean dcimMigrationPending() {
+        return !dcimActive() && !dcimWanted();
     }
 
     boolean dcimActive() {
@@ -120,25 +135,6 @@ final class Cfg {
 
     void setShouldRun(boolean v) {
         prefs.edit().putBoolean("should_run", v).apply();
-    }
-
-    /**
-     * "pixel" (ponte verso Google Foto) o "private" (server privato): solo per mostrare quale preset è attivo e per
-     * farlo scegliere di nuovo dall'utente (vedi MainActivity.applyPreset). La prima volta lo deduce da
-     * dcim_originals, così un'installazione già esistente (es. il Pixel 5 dell'utente) non cambia comportamento:
-     * la deduzione non tocca prune_emergency né altro.
-     */
-    String setupMode() {
-        String m = prefs.getString("setup_mode", null);
-        if (m == null) {
-            m = dcimWanted() ? "pixel" : "private";
-            prefs.edit().putString("setup_mode", m).apply();
-        }
-        return m;
-    }
-
-    void setSetupMode(String m) {
-        prefs.edit().putString("setup_mode", m).apply();
     }
 
     boolean noSeccomp() {

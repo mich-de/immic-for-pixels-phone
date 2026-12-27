@@ -102,31 +102,12 @@ padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity
 </section>
 
 <section class="card">
-<h2>Gallery and Google Photos</h2>
-<label class="sw"><input type="checkbox" data-key="export_enabled"><span>Copy new photos to the gallery automatically</span></label>
-<label class="sw"><input type="checkbox" data-key="export_all_users"><span>Include the photos of the other Immich users too</span></label>
-<div class="field"><span>Delete the gallery copy after</span><select data-key="export_keep_days"></select></div>
-<div class="field"><span>Gallery copies waiting for backup: at most</span><select data-key="export_cap_gb"></select></div>
-<div id="stExport" class="status"></div>
-<label class="sw"><input type="checkbox" data-key="dcim_originals"><span>Originals directly in DCIM/Immich (restarts the server)</span></label>
+<h2>Google Photos bridge</h2>
+<p class="muted">Originals live in DCIM/Immich on this phone, in the open: Google Photos sees them and uploads them
+(free and unlimited on Pixel 1–5, Storage saver on Pixel 2–5, with backup of the "admin" folder on).</p>
+<div id="stBridge" class="status"></div>
 <div id="stDcim" class="status"></div>
-</section>
-
-<section class="card">
-<h2>Delete originals from Immich</h2>
-<div class="field"><span>Delete the original from Immich after</span><select data-key="prune_days"></select></div>
-<label class="sw"><input type="checkbox" data-key="prune_emergency"><span>Emergency: also when space is critical, even if set to "Never"</span></label>
-<div class="field"><span>Immich API key <span id="keySet" class="muted"></span></span></div>
-<div class="row"><input id="apiKey" type="password" autocomplete="off" placeholder="paste a new API key" style="flex:1;min-width:200px">
-<button id="bKey">Save and test</button></div>
-<div id="stPrune" class="status"></div>
-</section>
-
-<section class="card">
-<h2>Photos whose file is gone</h2>
-<label class="sw"><input type="checkbox" data-key="missing_cleanup"><span>Remove them from Immich every night</span></label>
-<div class="row"><button data-act="missing_cleanup_now">Clean up now</button></div>
-<div id="stMissing" class="status"></div>
+<div class="row"><button id="bDcim" class="primary hidden">Move the originals to DCIM/Immich</button></div>
 </section>
 
 <section class="card">
@@ -155,9 +136,6 @@ padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity
 <div id="toast"></div>
 <script>
 const CHOICES={
- export_keep_days:[[0,"Never"],[3,"3 days"],[5,"5 days"],[7,"7 days"],[30,"30 days"]],
- export_cap_gb:[[0,"No cap"],[5,"5 GB"],[10,"10 GB"],[20,"20 GB"],[50,"50 GB"]],
- prune_days:[[0,"Never (default)"],[2,"2 days"],[3,"3 days"],[5,"5 days"],[7,"7 days"]],
  battery_guard_high:[[60,"60%"],[70,"70%"],[80,"80%"],[90,"90%"]],
  battery_guard_low:[[20,"20%"],[30,"30%"],[40,"40%"],[50,"50%"]]};
 const $=id=>document.getElementById(id);
@@ -210,13 +188,12 @@ for(const b of document.querySelectorAll("[data-act]")){
  });
 }
 
-$("bKey").addEventListener("click",async()=>{
- const k=$("apiKey").value.trim();
- if(!k&&!confirm("Remove the saved API key?"))return;
- $("bKey").disabled=true;
- try{const r=await api("/api/settings",{prune_api_key:k});$("apiKey").value="";toast(r.notes.join(" "));}
+$("bDcim").addEventListener("click",async()=>{
+ if(!confirm("Move the originals to DCIM/Immich? The server restarts and Google Photos (and any other app) will see them."))return;
+ $("bDcim").disabled=true;
+ try{const r=await api("/api/settings",{dcim_originals:"true"});toast((r.notes&&r.notes.length)?r.notes.join(" "):"Saved");}
  catch(err){toast(err.message);}
- $("bKey").disabled=false;refresh();
+ $("bDcim").disabled=false;refresh();
 });
 
 $("bLog").addEventListener("click",async()=>{
@@ -244,12 +221,10 @@ function render(s){
  const ban=$("updBanner");
  if(u.available&&!u.busy){$("updBannerText").textContent=u.title+(u.size_mb?" ("+u.size_mb+" MB)":"");ban.classList.add("show");}
  else ban.classList.remove("show");
- $("stExport").textContent=s.status.export;
+ $("stBridge").textContent=s.status.bridge;
  $("stDcim").textContent=s.status.dcim;
- $("stPrune").textContent=[s.status.prune_days,s.status.prune].filter(Boolean).join("  ·  ");
- $("stMissing").textContent=s.status.missing;
+ $("bDcim").classList.toggle("hidden",!s.settings.dcim_pending);
  $("stBattery").textContent=s.battery;
- $("keySet").textContent=s.settings.prune_api_key_set?"(saved)":"(none)";
  for(const el of document.querySelectorAll("[data-key]")){
   if(document.activeElement===el)continue;
   const v=s.settings[el.dataset.key];

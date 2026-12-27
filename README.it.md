@@ -27,9 +27,8 @@ Google Foto dà a questi telefoni il backup gratuito e illimitato delle foto e d
 (Dalla [guida di Google Foto](https://support.google.com/photos/answer/6220791); Google può cambiare queste condizioni.)
 
 Così il Pixel tiene i tuoi originali a piena qualità in Immich, per tutta la famiglia, e passa ogni foto a Google Foto
-gratis. L'app funziona anche su **qualunque telefono Android arm64** come semplice server Immich, solo senza il backup
-gratuito di Google Foto: scegli **Private server** in cima alla schermata dell'app (invece di **Pixel bridge**) e
-salta il passo 6 qui sotto.
+gratis. È tutta qui l'app: un lavoro solo, nessuna modalità da scegliere. Gira anche su **qualunque telefono Android
+arm64** come server Immich con gli originali in DCIM, solo senza il backup gratuito di Google Foto (salta il passo 6).
 
 ## Installazione
 
@@ -54,9 +53,8 @@ Serve il telefono che farà da server (arm64, Android 8+, qualche GB libero), il
 5. **Collega i tuoi telefoni.** Installa l'app ufficiale **Immich** sugli altri telefoni, inserisci lo stesso indirizzo
    come *URL del server*, accedi e attiva il backup.
 6. **Manda tutto su Google Foto** (Pixel 1–5). Sul telefono server:
-   - **Keep the originals in DCIM/Immich** è già attivo (il preset **Pixel bridge** in cima alla schermata è quello di
-     serie): se avevi negato il permesso *Memoria* alla prima apertura dell'app, tocca di nuovo **Pixel bridge** in
-     cima, oppure concedilo da *Impostazioni → App → Immich Server → Autorizzazioni* e riavvia il server;
+   - gli originali stanno già in `DCIM/Immich`, in chiaro, così Google Foto li vede: se avevi negato il permesso
+     *Memoria* alla prima apertura, concedilo da *Impostazioni → App → Immich Server → Autorizzazioni* e riavvia;
    - in Google Foto attiva il *Backup*; sui Pixel 2–5 tieni la *Qualità del backup* su **Risparmio spazio** (la qualità
      originale userebbe lo spazio del tuo account Google);
    - in Google Foto, *Impostazioni → Backup → Cartelle del dispositivo* → attiva **admin**.
@@ -81,11 +79,7 @@ Tutto è nell'unica schermata dell'app; dettagli e avvertenze (in inglese) in **
 
 | Funzione | Cosa fa |
 |---|---|
-| [Originali in DCIM/Immich](docs/features.md#originals-in-dcimimmich) | Tiene gli originali dove Google Foto li vede, senza copie (consigliata per Google Foto) |
-| [Copia temporanea in galleria](docs/features.md#temporary-gallery-copy) | Alternativa: copia le foto nuove in galleria per Google Foto e cancella le copie dopo N giorni |
-| [Eliminare l'originale da Immich](docs/features.md#deleting-the-original-from-immich) | Passaggio facoltativo: toglie l'originale da Immich N giorni dopo che è arrivato su Google Foto (definitivo) |
-| [Pulizia delle foto senza file](docs/features.md#cleaning-up-photos-whose-file-is-gone) | Ogni notte sposta nel cestino di Immich le foto il cui originale è stato cancellato da un'altra app |
-| [Backup sul telefono](docs/features.md#backup-on-the-phone) | Copia tutti gli originali in una normale cartella `ImmichBackup` |
+| [Originali in DCIM/Immich](docs/features.md#originals-in-dcimimmich) | Il ponte stesso: originali in chiaro, dove Google Foto li vede, senza copie |
 | [Promemoria batteria](docs/features.md#battery-reminder) | Ti ricorda di staccare sopra e riattaccare sotto una certa carica |
 | [Aggiornamenti](docs/features.md#updates) | Ti avvisa quando esce una versione nuova e la installa con un tocco |
 | [Configurazione da remoto](docs/features.md#remote-configuration) | Una pagina web con password per avviare/fermare, aggiornare e configurare il server da un altro dispositivo |

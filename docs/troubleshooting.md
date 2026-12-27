@@ -45,11 +45,8 @@ adb shell am start -n org.nasonmobile.immich/.MainActivity --ez start true
 |---|---|
 | `--ez start true` | start the server |
 | `--ez restart true` | restart it (settings that move files apply at start) |
-| `--ez dcim_originals true --ez restart true` | originals in DCIM; needs the Storage permission: `adb shell pm grant org.nasonmobile.immich android.permission.WRITE_EXTERNAL_STORAGE` |
-| `--ez missing_cleanup_now true` | clean up photos whose file is gone, now |
-| `--ez export_test true` | test image in `DCIM/Immich` |
-| `--ez export_dry true` | dry run of the gallery copy (counts only, in the log) |
-| `--ez export_purge true` / `--ez export_purge_all true` | delete the expired / all the gallery copies |
+| `--ez dcim_originals true --ez restart true` | confirm the move to DCIM (existing private installs); needs the Storage permission: `adb shell pm grant org.nasonmobile.immich android.permission.WRITE_EXTERNAL_STORAGE` |
+| `--ez export_test true` | test image in `DCIM/Immich/admin` |
 
 ## Problems of older versions
 

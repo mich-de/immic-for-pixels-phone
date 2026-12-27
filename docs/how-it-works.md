@@ -55,8 +55,7 @@ transcoded videos, database dumps in `library/backups`) and `valkey`. With
 adb exec-out run-as org.nasonmobile.immich tar cf - -C files/immich library > library.tar
 ```
 
-This includes the database dumps but not the originals in `DCIM` (copy those like any other file). The
-[backup on the phone](features.md#backup-on-the-phone) copies only the photos.
+This includes the database dumps but not the originals in `DCIM` (copy those like any other file).
 
 ## Problems already solved
 
@@ -76,7 +75,7 @@ pc/update.sh           checks versions, builds (or downloads) and installs the l
 apk/build.sh           builds and signs the APK (aapt2, javac, d8, apksigner: no Gradle)
 apk/install.sh         installs on a phone via adb and prepares Android
 apk/src/…              the app: Stack (setup and services), ProotCmd, Tar, Configs, ServerService, MainActivity,
-                       Exporter/Pruner (Google Photos), DcimMode (originals in DCIM), MissingCleaner, Backup,
+                       DcimMode (originals in DCIM), MediaScan (indexing for Google Photos), Remote,
                        BatteryGuard, Updater (updates from Releases)
 apk/assets/guest/      the script that installs PostgreSQL, Valkey and jellyfin-ffmpeg inside Debian
 apk/vendor/            pinned Termux packages for proot

@@ -26,9 +26,8 @@ Google Photos gives these phones free, unlimited backup of the photos and videos
 (From [Google Photos Help](https://support.google.com/photos/answer/6220791); Google may change these terms.)
 
 So the Pixel keeps your originals at full quality in Immich, for the whole family, and passes every photo on to Google
-Photos for free. The app also works on **any arm64 Android phone** as a plain Immich server, just without the free
-Google Photos backup: pick **Private server** at the top of the app's screen (instead of **Pixel bridge**) and skip
-step 6 below.
+Photos for free. That is the whole app: one job, no modes to pick. It also runs on **any arm64 Android phone** as an
+Immich server with the originals in DCIM, just without the free Google Photos backup (skip step 6 below).
 
 ## Install
 
@@ -53,9 +52,9 @@ You need the phone that will be the server (arm64, Android 8+, a few GB free), y
 5. **Connect your phones.** Install the official **Immich** app on your other phones, enter the same address as
    *Server URL*, log in and turn on backup.
 6. **Send everything to Google Photos** (Pixel 1–5). On the server phone:
-   - **Keep the originals in DCIM/Immich** is already on (the **Pixel bridge** preset at the top of the screen is the
-     default): if you denied the *Storage* permission when you first opened the app, tap **Pixel bridge** again at
-     the top, or grant it in *Settings → Apps → Immich Server → Permissions* and restart the server;
+   - the originals already live in `DCIM/Immich`, in the open, so Google Photos can see them: if you denied the
+     *Storage* permission when you first opened the app, grant it in *Settings → Apps → Immich Server → Permissions*
+     and restart the server;
    - in Google Photos, turn on *Backup*; on Pixel 2–5 keep *Backup quality* on **Storage saver** (Original quality
      would use your Google storage);
    - in Google Photos, *Settings → Backup → Back up device folders* → turn on **admin**.
@@ -80,11 +79,7 @@ Everything is in the app's single screen; details and caveats in **[docs/feature
 
 | Feature | What it does |
 |---|---|
-| [Originals in DCIM/Immich](docs/features.md#originals-in-dcimimmich) | Keeps the originals where Google Photos sees them, with no copies (recommended for Google Photos) |
-| [Temporary gallery copy](docs/features.md#temporary-gallery-copy) | Alternative: copies new photos to the gallery for Google Photos and deletes the copies after N days |
-| [Delete the original from Immich](docs/features.md#deleting-the-original-from-immich) | Optional pass-through: removes the original from Immich N days after it reached Google Photos (permanent) |
-| [Clean up photos whose file is gone](docs/features.md#cleaning-up-photos-whose-file-is-gone) | Every night moves to Immich's trash the photos whose original was deleted by another app |
-| [Backup on the phone](docs/features.md#backup-on-the-phone) | Copies all the originals to a normal `ImmichBackup` folder |
+| [Originals in DCIM/Immich](docs/features.md#originals-in-dcimimmich) | The bridge itself: originals in the open, where Google Photos sees them, with no copies |
 | [Battery reminder](docs/features.md#battery-reminder) | Reminds you to unplug above and plug back in below a charge level |
 | [Updates](docs/features.md#updates) | Tells you when a new version is out and installs it with one tap |
 | [Remote configuration](docs/features.md#remote-configuration) | A password-protected web page to start/stop, update and configure the server from another device |
@@ -98,7 +93,7 @@ works or not. Phones with 4 GB of RAM are the biggest unknown.
 
 ## Documentation
 
-- [docs/features.md](docs/features.md) — every option of the app, with its caveats
+- [docs/features.md](docs/features.md) — how the bridge works, with its caveats
 - [docs/troubleshooting.md](docs/troubleshooting.md) — diagnostics, logs and common problems
 - [docs/building.md](docs/building.md) — building from source, installing with adb, updating Immich, automatic releases
 - [docs/how-it-works.md](docs/how-it-works.md) — architecture, technical notes and test status

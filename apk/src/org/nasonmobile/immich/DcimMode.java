@@ -19,7 +19,7 @@ import java.io.OutputStream;
  * backup cartella per cartella. Miniature, video convertiti, database e backup restano nella cartella privata.
  *
  * Il prezzo: da lì anche altre app possono cancellare gli originali, per esempio "Libera spazio" di Google Foto
- * dopo il backup. Immich se ne accorge nel controllo notturno dei file mancanti e MissingCleaner li toglie.
+ * dopo il backup. Immich se ne accorge nel controllo notturno dei file mancanti e vanno lasciati lì: cancellarli da fuori toglie l'originale a Immich.
  *
  * Le foto già caricate si spostano a server fermo, prima dei servizi (prepare). Il lavoro è ripetibile e una volta
  * iniziato si finisce comunque, anche se nel frattempo l'interruttore viene spento: a metà una parte degli originali
@@ -34,11 +34,9 @@ final class DcimMode {
 
     static String status(Cfg c) {
         if (!status.isEmpty()) return status;
-        if (c.dcimActive()) {
-            return c.dcimWanted() ? "On: the originals are in " + c.dcimLibrary() + "/<user>."
-                : "Off: new photos stay in the hidden folder DCIM/.immich-upload (the ones already in DCIM/Immich stay there).";
-        }
-        return c.dcimWanted() ? "Pending: the originals move at the next server start." : "Off.";
+        if (c.dcimActive()) return "Originals in " + c.dcimLibrary() + "/<user>: Google Photos sees them directly.";
+        return c.dcimWanted() ? "Pending: the originals move to DCIM/Immich at the next server start."
+            : "Originals still in the app's private storage: Google Photos can't see them.";
     }
 
     private static File inProgress(Cfg c) {
@@ -63,6 +61,7 @@ final class DcimMode {
     /** A server fermo, prima dei servizi: porta gli originali dove li vuole l'interruttore. */
     static void prepare(Stack stack, Cfg c) throws Exception {
         if (c.dcimActive()) {
+            MediaScan.cleanupStagedCopies(c); // copie temporanee delle versioni vecchie: una volta sola
             if (!canUse(c)) {
                 throw new IOException("the originals are in DCIM/Immich but the app can no longer read them: grant the Storage permission again "
                     + "(Settings → Apps → Immich Server → Permissions) and restart the server");
@@ -85,7 +84,7 @@ final class DcimMode {
         Util.touch(inProgress(c));
         stack.note(c, "originals in DCIM: " + (resume ? "resuming the move" : "moving the originals to shared storage"));
         // le copie temporanee per Google Foto non servono più, e dentro DCIM/Immich sarebbero file estranei per Immich
-        Exporter.cleanup(c, true);
+        MediaScan.cleanupStagedCopies(c);
         File nomedia = new File(c.dcimUpload(), ".nomedia");
         if (!nomedia.exists()) Util.touch(nomedia);
 
@@ -179,32 +178,28 @@ final class DcimMode {
     }
 
     /**
-     * Con Immich in funzione: le foto caricate prima (o mentre l'interruttore era spento) le sposta Immich stesso con
-     * il lavoro "Migrazione modello archiviazione" (Amministrazione → Processi); lo avvia l'app con la chiave API.
+     * Con Immich in funzione: le foto caricate prima dello spostamento le riordina Immich stesso con il lavoro
+     * "Migrazione modello archiviazione" (Amministrazione → Processi). Niente chiave API nell'app: lo avvia
+     * l'utente una volta, poi conferma qui con migrationDone() e l'avviso sparisce.
      */
     static void afterStart(Cfg c) {
-        if (!c.dcimActive() || !c.dcimWanted() || !c.prefs.getBoolean("dcim_migrate_existing", false)) return;
-        if (ImmichApi.key(c).isEmpty()) {
-            status = "To move the photos already uploaded to DCIM/Immich too: in Immich Administration → Jobs → "
-                + "Storage template migration → Start (or save the API key below).";
-            return;
-        }
-        try {
-            ImmichApi.Reply r = ImmichApi.call(c, "PUT", "/jobs/storageTemplateMigration", "{\"command\":\"start\",\"force\":false}");
-            if (r.ok()) {
-                c.prefs.edit().putBoolean("dcim_migrate_existing", false).apply();
-                status = "";
-            } else {
-                status = "Migration of the photos already uploaded not started: " + r.problem();
-            }
-        } catch (IOException e) {
-            status = "Migration of the photos already uploaded not started: " + e.getMessage();
-        }
+        if (!c.dcimActive() || !c.prefs.getBoolean("dcim_migrate_existing", false)) return;
+        status = "One last step for the photos uploaded before the move: in Immich, Administration → Jobs → "
+            + "Storage template migration → Start. When it finishes, press \"Done\" below.";
     }
 
-    /** acceso l'interruttore dopo averlo spento: le foto arrivate nel frattempo vanno portate in DCIM/Immich */
-    static void onSwitch(Cfg c, boolean on) {
-        c.prefs.edit().putBoolean("dcim_originals", on).putBoolean("dcim_migrate_existing", on).apply();
+    static boolean migrationJobPending(Cfg c) {
+        return c.dcimActive() && c.prefs.getBoolean("dcim_migrate_existing", false);
+    }
+
+    static void migrationDone(Cfg c) {
+        c.prefs.edit().putBoolean("dcim_migrate_existing", false).apply();
+        status = "";
+    }
+
+    /** conferma una-tantum di chi aggiorna da un'installazione privata: da qui in poi originali in DCIM */
+    static void activate(Cfg c) {
+        c.prefs.edit().putBoolean("dcim_originals", true).putBoolean("dcim_migrate_existing", true).apply();
         status = "";
     }
 }

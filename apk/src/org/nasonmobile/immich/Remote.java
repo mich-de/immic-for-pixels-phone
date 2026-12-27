@@ -100,16 +100,9 @@ final class Remote {
     private static final Opt[] OPTS = {
         new Opt("autostart", false),
         new Opt("update_check", true),
-        new Opt("export_enabled", false),
-        new Opt("export_all_users", false),
-        new Opt("export_keep_days", 7, 0, 3, 5, 7, 30),
-        new Opt("export_cap_gb", 10, 0, 5, 10, 20, 50),
         new Opt("battery_guard_enabled", false),
         new Opt("battery_guard_high", 80, 60, 70, 80, 90),
         new Opt("battery_guard_low", 30, 20, 30, 40, 50),
-        new Opt("prune_days", 0, 0, 2, 3, 5, 7),
-        new Opt("prune_emergency", false),
-        new Opt("missing_cleanup", false),
         new Opt("proot_no_seccomp", false),
     };
 
@@ -576,34 +569,14 @@ final class Remote {
         j.put("update", u);
 
         JSONObject st = new JSONObject();
-        st.put("export", safe(new Text() {
+        st.put("bridge", safe(new Text() {
             public String get() {
-                return Exporter.status();
-            }
-        }));
-        st.put("prune", safe(new Text() {
-            public String get() {
-                return Pruner.status();
-            }
-        }));
-        st.put("prune_days", safe(new Text() {
-            public String get() {
-                return Pruner.effectiveDaysNote(c);
-            }
-        }));
-        st.put("missing", safe(new Text() {
-            public String get() {
-                return MissingCleaner.status(c);
+                return MediaScan.status();
             }
         }));
         st.put("dcim", safe(new Text() {
             public String get() {
                 return DcimMode.status(c);
-            }
-        }));
-        st.put("backup", safe(new Text() {
-            public String get() {
-                return Backup.status();
             }
         }));
         j.put("status", st);
@@ -613,8 +586,7 @@ final class Remote {
             if (o.bool) set.put(o.key, c.prefs.getBoolean(o.key, o.defB));
             else set.put(o.key, c.prefs.getInt(o.key, o.defI));
         }
-        set.put("dcim_originals", c.dcimWanted());
-        set.put("prune_api_key_set", !ImmichApi.key(c).isEmpty());
+        set.put("dcim_pending", c.dcimMigrationPending());
         j.put("settings", set);
         return j;
     }
@@ -626,16 +598,11 @@ final class Remote {
         // prima si controlla tutto, poi si scrive: o tutte le modifiche o nessuna
         Map<String, Object> apply = new LinkedHashMap<>();
         Boolean dcim = null;
-        String apiKey = null;
         for (Map.Entry<String, String> e : form.entrySet()) {
             String k = e.getKey(), v = e.getValue().trim();
             if (k.equals("dcim_originals")) {
                 dcim = parseBool(v);
                 if (dcim == null) return error(400, k + ": expected true or false");
-                continue;
-            }
-            if (k.equals("prune_api_key")) {
-                apiKey = v;
                 continue;
             }
             Opt o = opt(k);
@@ -657,9 +624,12 @@ final class Remote {
                 apply.put(k, n);
             }
         }
+        if (Boolean.FALSE.equals(dcim)) {
+            return error(409, "The originals always live in DCIM/Immich: that is what this app does");
+        }
         if (Boolean.TRUE.equals(dcim) && !c.dcimWanted()
             && c.ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            return error(409, "Originals in DCIM need the Storage permission: turn it on once in the app on the phone");
+            return error(409, "Moving the originals to DCIM needs the Storage permission: grant it once in the app on the phone");
         }
 
         SharedPreferences.Editor ed = c.prefs.edit();
@@ -669,18 +639,14 @@ final class Remote {
         }
         ed.apply();
         if (apply.containsKey("proot_no_seccomp")) notes.put("proot without seccomp applies at the next server start.");
-        if (apiKey != null) {
-            c.prefs.edit().putString("prune_api_key", apiKey).apply();
-            notes.put(apiKey.isEmpty() ? "API key removed." : "API key saved. Test: " + Pruner.testApiKey(c, apiKey));
-        }
-        if (dcim != null && dcim != c.dcimWanted()) {
-            DcimMode.onSwitch(c, dcim);
+        if (Boolean.TRUE.equals(dcim) && !c.dcimWanted()) {
+            DcimMode.activate(c);
             Stack.State s = Stack.I.state();
             if (s == Stack.State.IDLE || s == Stack.State.ERROR) {
                 notes.put("Originals in DCIM: applies at the next server start.");
             } else {
                 restart(c.ctx);
-                notes.put(dcim ? "Restarting the server and moving the originals to DCIM (a few minutes)." : "Restarting the server.");
+                notes.put("Restarting the server and moving the originals to DCIM (a few minutes).");
             }
         }
         rev++;
@@ -734,16 +700,6 @@ final class Remote {
                 }, "immich-update").start();
                 msg = "Downloading " + r.tag + ". When it's done, the phone shows a notification: tap it and confirm "
                     + "Android's \"Update\" window there (Android never installs an app without a tap on the phone).";
-                break;
-            case "missing_cleanup_now":
-                if (s != Stack.State.RUNNING) return error(409, "Start the server first");
-                new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        MissingCleaner.runNow(Stack.I, c);
-                    }
-                }, "immich-missing").start();
-                msg = "Cleanup started: the result appears below in a minute.";
                 break;
             default:
                 return error(400, "unknown action: " + a);
