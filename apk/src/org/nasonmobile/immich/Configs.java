@@ -77,6 +77,9 @@ final class Configs {
             {"TZ", tz},
             {"UV_THREADPOOL_SIZE", String.valueOf(threads)},
             {"NODE_OPTIONS", "--max-old-space-size=" + heapMb},
+            // libvips 8.19 e compagne del pacchetto (Immich >= v4, modulo native-core): devono
+            // vincere sulle librerie di sistema; sui pacchetti vecchi senza lib/ è innocuo
+            {"LD_LIBRARY_PATH", "/opt/immich/lib"},
             {"PATH", "/opt/immich/node/bin:" + GUEST_PATH},
         };
         StringBuilder sb = new StringBuilder();

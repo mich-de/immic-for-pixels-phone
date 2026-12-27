@@ -15,7 +15,9 @@ set -euo pipefail
 #   2: ffmpeg di Jellyfin al posto di quello di Debian (tonemapx per i video HDR)
 #   3: ImageMagick (Immich lo usa solo per mostrarne la versione in Amministrazione → Informazioni server:
 #      senza, quel campo resta vuoto)
-GUEST_LEVEL=3
+#   4: dipendenze runtime di libvips 8.19 (pacchetto lib/ di Immich >= v4, modulo native-core:
+#      senza queste librerie di sistema il modulo non si carica e le miniature non partono)
+GUEST_LEVEL=4
 
 APP=/opt/immich
 PG_MAJOR="${PG_MAJOR:-17}"
@@ -32,14 +34,31 @@ check() {
     && echo "  node       $("$APP/node/bin/node" --version)" \
     || { echo "  node       DOES NOT START"; ok=0; }
 
-  # moduli nativi caricati da Node (sharp = libvips, bcrypt): se falliscono qui
-  # il server non parte, meglio scoprirlo ora.
-  if (cd "$APP/server" && "$APP/node/bin/node" -e "
-      const s = require('sharp'); const b = require('bcrypt');
-      console.log('  sharp      libvips ' + s.versions.vips + ' · bcrypt ok');
-      const f = Object.keys(s.format).filter(k => s.format[k].input && s.format[k].input.buffer);
-      console.log('  formati    ' + f.join(' '));
-    "); then :; else echo "  native modules (sharp/bcrypt): ERROR"; ok=0; fi
+  # moduli nativi caricati da Node: da Immich v4 native-core (libvips in $APP/lib, da mettere
+  # davanti alle librerie di sistema) al posto di sharp; sui pacchetti vecchi resta sharp.
+  # bcrypt in entrambi i casi. Se falliscono qui il server non parte, meglio scoprirlo ora.
+  if (cd "$APP/server" && LD_LIBRARY_PATH="$APP/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+      "$APP/node/bin/node" --input-type=module -e "
+      import { createRequire } from 'node:module';
+      import { existsSync } from 'node:fs';
+      const require = createRequire('$APP/server/package.json');
+      require('bcrypt');
+      const nativePath = '$APP/server/node_modules/@immich/native-core/dist/index.js';
+      if (existsSync(nativePath)) {
+        const nc = await import(nativePath);
+        const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==', 'base64');
+        const dims = await nc.imageDimensions(jpeg);
+        const bitmap = await nc.decodeImage(jpeg, { profile: 'srgb', strict: true });
+        console.log('  native-core ' + nc.version() + ' · libvips ' + nc.vipsVersion()
+          + ' · jpeg ' + dims.width + 'x' + dims.height + ' decoded ' + bitmap.width + 'x' + bitmap.height + ' · bcrypt ok');
+        bitmap.close();
+      } else {
+        const s = require('sharp');
+        console.log('  sharp      libvips ' + s.versions.vips + ' · bcrypt ok');
+        const f = Object.keys(s.format).filter(k => s.format[k].input && s.format[k].input.buffer);
+        console.log('  formati    ' + f.join(' '));
+      }
+    "); then :; else echo "  native modules (native-core/sharp/bcrypt): ERROR"; ok=0; fi
 
   # Immich converte i video HDR (10 bit, BT.2020) con il filtro tonemapx: senza, niente miniature né transcodifica
   if command -v ffmpeg >/dev/null; then
@@ -104,6 +123,17 @@ EOF
     "postgresql-$PG_MAJOR" "postgresql-$PG_MAJOR-pgvector" \
     valkey-server valkey-tools \
     imagemagick
+
+  # Dipendenze runtime della libvips 8.19 del pacchetto (lib/, Immich >= v4): la lista è quella
+  # dell'immagine prod ufficiale (immich-app/base-images) adattata ai nomi trixie, più dav1d per
+  # libheif. libjpeg NON va installata da apt: deve vincere la jpegli in $APP/lib (LD_LIBRARY_PATH),
+  # come nell'immagine ufficiale che rimuove quella di sistema; ImageMagick la trascina come
+  # dipendenza, ma resta dietro in ordine di ricerca.
+  say "libvips runtime dependencies (native-core, Immich >= v4)"
+  apt-get -y install \
+    libaom3 libdav1d7 libde265-0 libexif12 libexpat1 libglib2.0-0t64 libgsf-1-114 \
+    libhwy1t64 liblcms2-2 liblqr-1-0 libopenexr-3-1-30 libopenjp2-7 librsvg2-2 \
+    libspng0 libwebp7 libwebpdemux2 libwebpmux3 libgomp1 libltdl7 zlib1g
 
   say "VectorChord (official $ARCH deb)"
   apt-get -y install "$VCHORD_DEB"

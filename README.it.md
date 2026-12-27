@@ -108,6 +108,8 @@ funzioni o no. I telefoni con 4 GB di RAM sono la grande incognita.
 
 L'APK include software di terze parti con le proprie licenze: proot (GPL-2.0+), libtalloc (LGPL-3.0+),
 libandroid-shmem (BSD-3-Clause), Debian e i suoi pacchetti (varie), PostgreSQL (PostgreSQL License), VectorChord
-(AGPL-3.0 o ELv2), Valkey (BSD), Node.js (MIT), jellyfin-ffmpeg (GPL-3.0+) e Immich (AGPL-3.0). Se ridistribuisci
+(AGPL-3.0 o ELv2), Valkey (BSD), Node.js (MIT), jellyfin-ffmpeg (GPL-3.0+), libvips e libheif (LGPL-2.1+), libjxl e
+jpegli (BSD-3-Clause), libultrahdr (Apache-2.0), le crate Rust compilate in native-core (vedi
+`native/native_core/NOTICES` nei sorgenti Immich) e Immich (AGPL-3.0). Se ridistribuisci
 l'APK rispetta i loro termini, in particolare la disponibilità dei sorgenti di proot e di Immich: ogni rilascio indica
 la versione esatta di Immich, e gli script di compilazione sono qui.

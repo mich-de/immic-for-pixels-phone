@@ -16,6 +16,8 @@
 #
 # Su un server già in uso l'installazione lo ferma per qualche minuto (adb install -r chiude l'app), poi riparte da
 # solo: Immich aggiorna il database da sé e l'app rifà la preparazione di Debian se il pacchetto porta .deb nuovi.
+# Da Immich v4 compilare in locale richiede anche NATIVE_CORE_TAR=<tar di pc/build-native.sh, arm64>:
+# senza, build-app.sh si ferma dicendolo (con --github non serve, l'APK arriva già pronto).
 # Immich fa un backup del database ogni notte (library/backups): prima di un salto di versione grosso controlla
 # che ce ne sia uno recente.
 set -euo pipefail

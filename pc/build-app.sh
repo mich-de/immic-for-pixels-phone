@@ -11,8 +11,12 @@
 #
 # Senza variabili segue da solo ogni nuova versione di Immich: prende l'ultima pubblicata e ricava le dipendenze
 # da quello che usa la sua immagine Docker ufficiale per QUELLA versione (vedi "0. versioni"), checksum compresi.
+# Da Immich v4 il server usa @immich/native-core (addon Rust, libvips 8.19): va compilato su
+# arm64 con pc/build-native.sh e passato qui con NATIVE_CORE_TAR=<tar> (in CI lo fa il job
+# "native" del workflow; senza, per v4+ questo script si ferma dicendolo).
 # Variabili (facoltative, per forzare un valore): IMMICH_VERSION  NODE_VERSION  PG_MAJOR  VCHORD_VERSION
-# VCHORD_SHA256  VCHORD_REPO  FFMPEG_VERSION  FFMPEG_SHA256  GITHUB_TOKEN (solo per il limite di richieste all'API di GitHub)
+# VCHORD_SHA256  VCHORD_REPO  FFMPEG_VERSION  FFMPEG_SHA256  NATIVE_CORE_TAR
+# GITHUB_TOKEN (solo per il limite di richieste all'API di GitHub)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -65,6 +69,15 @@ dockerfile="$(raw immich-app/immich "$IMMICH_VERSION" server/Dockerfile)" \
   || die "non trovo server/Dockerfile di Immich $IMMICH_VERSION (la versione esiste?)"
 BASE_TAG="$(sed -n 's|^FROM ghcr\.io/immich-app/base-server-prod:\([0-9][0-9]*\).*|\1|p' <<<"$dockerfile" | head -1)"
 [[ -n "$BASE_TAG" ]] || die "non trovo l'immagine base (base-server-prod) nel server/Dockerfile di Immich $IMMICH_VERSION"
+# digest dell'immagine dev (stesso tag): ci gira dentro il job arm64 che compila native-core
+BASE_DEV_DIGEST="$(sed -n 's|^FROM ghcr\.io/immich-app/base-server-dev:[0-9]*@\(sha256:[0-9a-f]*\).*|\1|p' <<<"$dockerfile" | head -1)"
+# native-core esiste da Immich v4: lo dice il Dockerfile upstream (stage "native")
+if grep -q '@immich/native-core' <<<"$dockerfile"; then NATIVE_CORE=required; else NATIVE_CORE=none; fi
+[[ "$NATIVE_CORE" == required && -z "$BASE_DEV_DIGEST" ]] \
+  && die "digest base-server-dev non trovato nel server/Dockerfile di $IMMICH_VERSION: formato cambiato a monte, il job native non saprebbe che container usare"
+# libvips dell'immagine base (quella che native-core linka): informativa, non deve bloccare --versions
+LIBVIPS_VERSION="$(raw immich-app/base-images "$BASE_TAG" server/sources/libvips.json 2>/dev/null \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || true)"
 
 if [[ -z "${NODE_VERSION:-}" ]]; then
   based="$(raw immich-app/base-images "$BASE_TAG" server/Dockerfile)" || die "non trovo l'immagine base $BASE_TAG"
@@ -118,9 +131,47 @@ fi
 SRC="$WORK/src-$IMMICH_VERSION"
 log "Immich $IMMICH_VERSION · immagine base $BASE_TAG · node $NODE_VERSION · jellyfin-ffmpeg $FFMPEG_VERSION · VectorChord $VCHORD_VERSION (Postgres $PG_MAJOR)"
 if [[ "${1:-}" == "--versions" ]]; then
-  printf 'immich=%s\nbase_image=%s\nnode=%s\nffmpeg=%s\nffmpeg_sha256=%s\nvchord=%s\nvchord_sha256=%s\npg_major=%s\n' \
-    "$IMMICH_VERSION" "$BASE_TAG" "$NODE_VERSION" "$FFMPEG_VERSION" "$FFMPEG_SHA256" "$VCHORD_VERSION" "$VCHORD_SHA256" "$PG_MAJOR"
+  printf 'immich=%s\nbase_image=%s\nbase_dev_digest=%s\nnode=%s\nffmpeg=%s\nffmpeg_sha256=%s\nvchord=%s\nvchord_sha256=%s\npg_major=%s\nnative_core=%s\nlibvips=%s\n' \
+    "$IMMICH_VERSION" "$BASE_TAG" "$BASE_DEV_DIGEST" "$NODE_VERSION" "$FFMPEG_VERSION" "$FFMPEG_SHA256" "$VCHORD_VERSION" "$VCHORD_SHA256" "$PG_MAJOR" "$NATIVE_CORE" "$LIBVIPS_VERSION"
   exit 0
+fi
+
+# --- native-core precompilato (Immich >= v4) ---------------------------------
+# Il tar di pc/build-native.sh: dist/ (addon .node arm64), lib/ (libvips 8.19 e compagne),
+# manifest.json (versioni + sha256 di ogni file). Qui si verifica e si estrae; dist/ va nei
+# sorgenti prima dell'install del server, lib/ finisce nel pacchetto (sezione 5).
+NATIVE_DIR=""
+NATIVE_CORE_VERSION=""
+if [[ "$NATIVE_CORE" == "required" && -z "${NATIVE_CORE_TAR:-}" ]]; then
+  die "Immich $IMMICH_VERSION richiede @immich/native-core compilato per arm64: compila con bash pc/build-native.sh su una macchina arm64 (in CI lo fa il job native) e rilancia con NATIVE_CORE_TAR=<tar>"
+fi
+if [[ -n "${NATIVE_CORE_TAR:-}" ]]; then
+  [[ -f "$NATIVE_CORE_TAR" ]] || die "NATIVE_CORE_TAR=$NATIVE_CORE_TAR non esiste"
+  NATIVE_DIR="$WORK/native-core-$IMMICH_VERSION"
+  rm -rf "$NATIVE_DIR" && mkdir -p "$NATIVE_DIR"
+  tar -xzf "$NATIVE_CORE_TAR" -C "$NATIVE_DIR" || die "non riesco a estrarre $NATIVE_CORE_TAR"
+  NATIVE_CORE_VERSION="$(IMMICH_VERSION="$IMMICH_VERSION" python3 - "$NATIVE_DIR" <<'PYEOF'
+import hashlib, json, os, sys
+stage = sys.argv[1]
+try:
+    manifest = json.load(open(os.path.join(stage, "manifest.json")))
+except Exception as e:
+    sys.exit(f"manifest.json illeggibile nel tar native-core: {e}")
+if manifest.get("immich") != os.environ["IMMICH_VERSION"]:
+    sys.exit(f"il tar native-core è per Immich {manifest.get('immich')}, qui serve {os.environ['IMMICH_VERSION']}: ricompila con pc/build-native.sh")
+for rel, want in manifest.get("files", {}).items():
+    path = os.path.join(stage, rel)
+    if not os.path.isfile(path):
+        sys.exit(f"manca {rel} nel tar native-core")
+    got = hashlib.sha256(open(path, "rb").read()).hexdigest()
+    if got != want:
+        sys.exit(f"checksum errato per {rel} nel tar native-core")
+print(manifest.get("native_core", ""))
+PYEOF
+)" || die "verifica del tar native-core fallita (vedi sopra)"
+  compgen -G "$NATIVE_DIR/dist/*.node" >/dev/null || die "nessun .node in dist/ del tar native-core"
+  [[ -d "$NATIVE_DIR/lib" ]] || die "manca lib/ (libvips) nel tar native-core"
+  log "native-core $NATIVE_CORE_VERSION da $NATIVE_CORE_TAR (manifest e checksum ok)"
 fi
 
 fetch() { # fetch URL DEST  (riprende/salta se esiste già)
@@ -143,8 +194,10 @@ log "sorgenti Immich $IMMICH_VERSION"
 if [[ ! -d "$SRC/.git" ]]; then
   git clone --quiet --depth 1 --filter=blob:none --sparse --branch "$IMMICH_VERSION" \
     https://github.com/immich-app/immich.git "$SRC"
-  git -C "$SRC" sparse-checkout set server web i18n packages
+  git -C "$SRC" sparse-checkout set server web i18n packages native/crates/native_core_node
 fi
+# anche su un clone già presente (es. di una v3): il package.json di native-core serve al workspace
+git -C "$SRC" sparse-checkout set server web i18n packages native/crates/native_core_node
 
 # Le versioni degli strumenti sono quelle dichiarate da Immich stessa (mise.toml), tranne Node (vedi in cima).
 mise_tool() {
@@ -205,6 +258,12 @@ export CI=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
 # --- 3. build (stessi passi del Dockerfile ufficiale) -----------------------
 cd "$SRC"
+if [[ -n "$NATIVE_DIR" ]]; then
+  # dist/ prima dell'install: pnpm inietta i pacchetti workspace nel deploy così come li trova,
+  # e il build TypeScript del server ha bisogno dei tipi di @immich/native-core
+  rm -rf native/crates/native_core_node/dist
+  cp -a "$NATIVE_DIR/dist" native/crates/native_core_node/dist
+fi
 log "sdk, plugin-sdk, server"
 pnpm --filter @immich/sdk install --frozen-lockfile
 pnpm --filter @immich/sdk build
@@ -222,7 +281,7 @@ pnpm --filter @immich/plugin-core install --frozen-lockfile
 PATH="$TOOLS/binaryen/bin:$TOOLS/bin:$PATH" pnpm --filter @immich/plugin-core build
 
 # --- 4. dipendenze di produzione per il telefono (linux-arm64, glibc) -------
-# pnpm sceglie i binari opzionali (sharp, bcrypt...) in base a supportedArchitectures:
+# pnpm sceglie i binari opzionali (bcrypt, exiftool...) in base a supportedArchitectures:
 # così otteniamo quelli arm64 senza emulazione e senza eseguire script di install.
 log "server: dipendenze di produzione linux-arm64/glibc"
 cp pnpm-workspace.yaml "$WORK/pnpm-workspace.yaml.orig"
@@ -242,7 +301,22 @@ D="$WORK/deploy/server"
 [[ -f "$D/dist/main.js" ]] || die "dist/main.js mancante dopo il deploy"
 # con un glob, non "ls | grep -q": con pipefail grep -q che esce al primo risultato fa fallire ls (SIGPIPE) e
 # con lui tutto il controllo, a seconda dei tempi (su GitHub Actions succedeva)
-compgen -G "$D/node_modules/.pnpm/@img+sharp-linux-arm64@*" >/dev/null || die "manca il binario sharp per linux-arm64"
+if [[ "$NATIVE_CORE" == "required" ]]; then
+  # native-core nel deploy: se pnpm non ha copiato il pacchetto workspace iniettato, lo mettiamo noi
+  if ! compgen -G "$D/node_modules/@immich/native-core/dist/*.node" >/dev/null; then
+    log "native-core assente nel deploy pnpm: lo copio dal tar"
+    mkdir -p "$D/node_modules/@immich/native-core"
+    cp "$SRC/native/crates/native_core_node/package.json" "$D/node_modules/@immich/native-core/"
+    rm -rf "$D/node_modules/@immich/native-core/dist"
+    cp -a "$NATIVE_DIR/dist" "$D/node_modules/@immich/native-core/dist"
+  fi
+  for n in "$D"/node_modules/@immich/native-core/dist/*.node; do
+    file "$n" 2>/dev/null | grep -qE 'aarch64|ARM aarch64' \
+      || die "native-core nel deploy non è aarch64: $n ($(file "$n" 2>/dev/null || echo 'file non disponibile'))"
+  done
+else
+  compgen -G "$D/node_modules/.pnpm/@img+sharp-linux-arm64@*" >/dev/null || die "manca il binario sharp per linux-arm64"
+fi
 if compgen -G "$D/node_modules/.pnpm/@img+sharp-linux-x64@*" >/dev/null \
   || compgen -G "$D/node_modules/.pnpm/@img+sharp-libvips-linux-x64@*" >/dev/null; then
   die "trovati binari x64 nel pacchetto arm64"
@@ -256,10 +330,12 @@ fi
 NAME="immich-android-$IMMICH_VERSION-arm64"
 STAGE="$WORK/stage/$NAME"
 rm -rf "$WORK/stage"
-mkdir -p "$STAGE"/{build/plugins/immich-plugin-core,build/geodata,node/bin,deb}
+mkdir -p "$STAGE"/{build/plugins/immich-plugin-core,build/geodata,node/bin,deb,lib}
 
 log "assemblo $NAME"
 mv "$D" "$STAGE/server"
+# libvips 8.19 e compagne dal tar native-core: sul telefono le trova LD_LIBRARY_PATH=/opt/immich/lib
+[[ -z "$NATIVE_DIR" ]] || cp -a "$NATIVE_DIR/lib"/. "$STAGE/lib/"
 cp -a "$SRC/web/build" "$STAGE/build/www"
 cp -a "$SRC/packages/plugin-core/dist" "$STAGE/build/plugins/immich-plugin-core/dist"
 cp -a "$SRC/packages/plugin-core/manifest.json" "$STAGE/build/plugins/immich-plugin-core/"
@@ -304,11 +380,14 @@ cp "$CACHE/$ffdeb" "$STAGE/deb/"
 cat > "$STAGE/VERSION" <<EOF
 immich=$IMMICH_VERSION
 base_image=$BASE_TAG
+base_image_digest=$BASE_DEV_DIGEST
 node=$NODE_VERSION
 pg_major=$PG_MAJOR
 vchord=$VCHORD_VERSION
 vchord_deb_sha256=$VCHORD_SHA256
 ffmpeg=jellyfin-ffmpeg $FFMPEG_VERSION
+native_core=${NATIVE_CORE_VERSION:-none}
+libvips=${LIBVIPS_VERSION:-none}
 built=$(date --iso-8601=seconds)
 EOF
 

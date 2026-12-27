@@ -12,19 +12,34 @@ For people who want to build the APK themselves or maintain the releases. To jus
 ## Requirements
 
 A Linux PC with `git curl tar gzip xz python3`, a JDK (17+) and the Android SDK (`build-tools`, `platforms;android-34`).
-No Docker, no Gradle. Node and pnpm are downloaded by the scripts into `.build/`.
+No Docker, no Gradle. Node and pnpm are downloaded by the scripts into `.build/`. Immich v4 and later also need
+`@immich/native-core` compiled on arm64 (see below): on an x64 PC that step happens in CI, or on any arm64 machine
+with libvips 8.19.
 
 ## Build
 
 ```sh
-pc/build-app.sh        # builds the latest Immich for arm64 → dist/immich-android-<version>-arm64.tar.gz (~230 MB)
-apk/build.sh           # assembles and signs the APK        → dist/immich-server.apk (~290 MB)
-apk/build.sh --lite    # small APK (~400 KB) without the two large packages
+bash pc/build-native.sh   # Immich >= v4, arm64 only: native-core + libvips → dist/native-core-<version>-arm64.tar.gz
+NATIVE_CORE_TAR=dist/native-core-<version>-arm64.tar.gz bash pc/build-app.sh
+                          # builds the latest Immich for arm64 → dist/immich-android-<version>-arm64.tar.gz (~230 MB)
+apk/build.sh              # assembles and signs the APK        → dist/immich-server.apk (~290 MB)
+apk/build.sh --lite       # small APK (~400 KB) without the two large packages
 ```
 
 `pc/build-app.sh` builds Immich's server, web and plugins from source, the same steps as Immich's official
-Dockerfile, and fetches the native dependencies (sharp, bcrypt) directly for arm64, with no emulation. It also takes
+Dockerfile, and fetches the native dependencies (bcrypt, exiftool) directly for arm64, with no emulation. It also takes
 the other dependencies from the official Docker image of that Immich version (see [Update Immich](#update-immich)).
+
+Since Immich v4, image processing lives in `@immich/native-core`, a Rust Node addon that links libvips 8.19 — too new
+for Debian trixie (8.16) or Ubuntu 24.04 (8.15), so it cannot be built on a plain x64 PC. `pc/build-native.sh` builds
+it on arm64, the same way as the `native` stage of Immich's Dockerfile, and collects the `/usr/local/lib` closure
+(libvips, libheif, libjxl, jpegli, libultrahdr…) into the tarball above, with a `manifest.json` of versions and
+sha256 checksums. In CI the workflow does this in a separate job on an `ubuntu-24.04-arm` runner inside the official
+`ghcr.io/immich-app/base-server-dev` container (tag and digest taken from Immich's `server/Dockerfile`, printed by
+`bash pc/build-app.sh --versions` as `base_image`/`base_dev_digest`) and passes the tarball to the build job as an
+artifact. On the phone the libraries land in `/opt/immich/lib` and the server finds them via
+`LD_LIBRARY_PATH=/opt/immich/lib`; their system dependencies are installed by `guest-setup.sh` (guest level 4).
+For Immich < v4 none of this is needed and `NATIVE_CORE_TAR` can stay unset.
 
 **The signing key.** `apk/build.sh` signs the APK with `apk/immich-server.keystore`, created on the first build and kept
 out of git. An APK only installs over the previous one (keeping the data) when it is signed with the same key, so keep
@@ -55,13 +70,13 @@ Phones running the app don't need a PC for this: the app finds the new release a
 [Updates](features.md#updates)). From a PC, when Immich publishes a new version (its web page tells the admins):
 
 ```sh
-pc/update.sh --check              # published version, the one in dist/, and the one on each connected device
-pc/update.sh -s SERIAL            # build the latest version (unless already built) and install it on that device
-pc/update.sh --github -s SERIAL   # the same, but download the APK from Releases instead of building it
+bash pc/update.sh --check         # published version, the one in dist/, and the one on each connected device
+bash pc/update.sh -s SERIAL       # build the latest version (unless already built) and install it on that device
+bash pc/update.sh --github -s SERIAL  # the same, but download the APK from Releases instead of building it
 ```
 
 `pc/build-app.sh` picks the latest published Immich and derives by itself the dependencies that version uses in its
-official Docker image, checksums included (`pc/build-app.sh --versions` prints them):
+official Docker image, checksums included (`bash pc/build-app.sh --versions` prints them):
 
 | Dependency | Taken from |
 |---|---|
@@ -70,6 +85,7 @@ official Docker image, checksums included (`pc/build-app.sh --versions` prints t
 | jellyfin-ffmpeg + sha256 | `server/packages/ffmpeg.json` of base-images at that tag |
 | VectorChord + sha256 | the postgres image tag in Immich's `docker/docker-compose.yml`; sha256 from its GitHub release ([pgsty/vchord](https://github.com/pgsty/vchord), the fork that took over from TensorChord — 1.5.0 is only there, older releases only in the TensorChord repo, so both are tried) |
 | pnpm, extism-js, binaryen | Immich's `mise.toml` |
+| native-core + libvips (Immich >= v4) | built on arm64 in the official `base-server-dev` container (tag/digest from `server/Dockerfile`); libvips version from `server/sources/libvips.json` of base-images |
 
 Each one can be forced with an environment variable (`IMMICH_VERSION`, `NODE_VERSION`, `FFMPEG_VERSION`, …; see the
 top of the script).
@@ -93,7 +109,9 @@ adb push dist/immich-android-<version>-arm64.tar.gz /sdcard/Android/data/org.nas
 
 The workflow [`.github/workflows/immich.yml`](../.github/workflows/immich.yml) checks every day at 04:23 UTC whether
 Immich has published a new version. If so, it builds it on a GitHub runner with the same scripts and publishes a
-release named after the Immich version (e.g. `v3.2.4`) with the full APK, the lite APK and the package.
+release named after the Immich version (e.g. `v3.2.4`) with the full APK, the lite APK and the package. For Immich
+>= v4 a first job on an arm64 runner builds native-core inside the official `base-server-dev` container and passes
+it to the build job as an artifact (see [Build](#build)); the release notes include its manifest.
 
 - Run it by hand from *Actions → New Immich version → Run workflow*, optionally with a specific version or with
   *force* to rebuild and replace a release that already exists.

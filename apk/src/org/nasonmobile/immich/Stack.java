@@ -969,11 +969,28 @@ final class Stack {
                     {"id"},
                     {"ls", "/opt/immich"},
                     {"/opt/immich/node/bin/node", "--version"},
-                    // elaborazione media come la fa Immich: miniature (libvips), video (ffmpeg), metadati (exiftool)
-                    {"/opt/immich/node/bin/node", "-e", "const s=require('/opt/immich/server/node_modules/sharp');"
-                        + "s({create:{width:2000,height:1333,channels:3,background:'#3b4ba8'}}).jpeg().toBuffer()"
-                        + ".then(b=>s(b).resize(400).webp().toBuffer())"
-                        + ".then(o=>console.log('sharp ok: jpeg 2000x1333 -> webp 400px,',o.length,'bytes'))"},
+                    // elaborazione media come la fa Immich: miniature (libvips via native-core da v4,
+                    // sharp sui pacchetti vecchi), video (ffmpeg), metadati (exiftool)
+                    {"/usr/bin/env", "LD_LIBRARY_PATH=/opt/immich/lib", "/opt/immich/node/bin/node",
+                        "--input-type=module", "-e",
+                        "import {existsSync} from 'node:fs';"
+                        + "import {createRequire} from 'node:module';"
+                        + "const nativePath='/opt/immich/server/node_modules/@immich/native-core/dist/index.js';"
+                        + "if (existsSync(nativePath)) {"
+                        + "  const nc=await import(nativePath);"
+                        + "  const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64');"
+                        + "  const dims=await nc.imageDimensions(jpeg);"
+                        + "  const bitmap=await nc.decodeImage(jpeg,{profile:'srgb',strict:true});"
+                        + "  console.log('native-core ok:',nc.version(),'libvips',nc.vipsVersion(),"
+                        + "    'jpeg',dims.width+'x'+dims.height,'decoded',bitmap.width+'x'+bitmap.height);"
+                        + "  bitmap.close();"
+                        + "} else {"
+                        + "  const require=createRequire('/opt/immich/server/package.json');"
+                        + "  const s=require('sharp');"
+                        + "  const b=await s({create:{width:2000,height:1333,channels:3,background:'#3b4ba8'}}).jpeg().toBuffer();"
+                        + "  const o=await s(b).resize(400).webp().toBuffer();"
+                        + "  console.log('sharp ok: jpeg 2000x1333 -> webp 400px,',o.length,'bytes');"
+                        + "}"},
                     {"ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=640x360:rate=24",
                         "-c:v", "libx264", "-preset", "ultrafast", "-f", "null", "-"},
                     // video HDR (10 bit, BT.2020/PQ): Immich li converte con tonemapx, che c'è solo nell'ffmpeg di Jellyfin

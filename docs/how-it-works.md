@@ -21,8 +21,10 @@ Immich doesn't support Android as a server platform: here it is built from sourc
   `lib/arm64-v8a/` (from Termux's packages, patched in `apk/build.sh`).
 - Each service runs in its own proot session with its own Debian user (`--change-id`), with automatic restart and a
   clean shutdown (SIGTERM/SIGINT to the real process, not to proot).
-- **Immich** is built on the PC from source (`pc/build-app.sh`); only the native modules (sharp with libvips, bcrypt)
-  are arm64 binaries, taken from npm. Node is the version of Immich's production image, which can be newer than the
+- **Immich** is built on the PC from source (`bash pc/build-app.sh`); the native modules (bcrypt, exiftool) are arm64
+  binaries taken from npm. Since v4, image processing is `@immich/native-core`, a Rust addon built on arm64 in the
+  official `base-server-dev` container together with its libvips 8.19 libraries, which ship in the package's `lib/`
+  folder (see [building.md](building.md#build)). Node is the version of Immich's production image, which can be newer than the
   one in its `mise.toml` (that's how Immich 3.2.4 fixes a memory leak of 3.2.2).
 - **PostgreSQL** wants SysV shared memory, which Android lacks: proot emulates it (`--sysvipc`).
 - **Valkey** holds Immich's job queue and also writes an append-only file (`fsync` every second): Android can kill the

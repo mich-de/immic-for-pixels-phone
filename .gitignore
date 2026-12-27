@@ -1,4 +1,5 @@
 .build/
+.build-native/
 dist/
 share/
 apk/*.keystore
