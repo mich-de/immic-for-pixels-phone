@@ -73,6 +73,9 @@ jobs:
     timeout-minutes: 90
     container:
       image: ghcr.io/immich-app/base-server-dev:${{ needs.controlla.outputs.base_tag }}@${{ needs.controlla.outputs.base_dev_digest }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     env:
       V: ${{ needs.controlla.outputs.version }}
     steps:
