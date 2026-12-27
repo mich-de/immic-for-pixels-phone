@@ -42,7 +42,7 @@ jobs:
           IMMICH_VERSION: ${{ inputs.immich_version }}
           FORCE: ${{ inputs.force }}
         run: |
-          versions="$(pc/build-app.sh --versions)"
+          versions="$(bash pc/build-app.sh --versions)"
           echo "$versions"
           v="$(sed -n 's/^immich=//p' <<<"$versions")"
           echo "version=$v" >> "$GITHUB_OUTPUT"
@@ -102,7 +102,7 @@ jobs:
         env:
           IMMICH_VERSION: ${{ env.V }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: pc/build-app.sh
+        run: bash pc/build-app.sh
 
       - name: APK
         run: |
@@ -115,7 +115,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           IMMICH_VERSION: ${{ env.V }}
         run: |
-          versions="$(pc/build-app.sh --versions)"
+          versions="$(bash pc/build-app.sh --versions)"
           pack="dist/immich-android-$V-arm64.tar.gz"
           cat > notes.md <<EOF
           [Immich](https://immich.app) server **$V** built for Android arm64 by this repository, without Docker.
